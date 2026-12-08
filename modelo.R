@@ -10,10 +10,12 @@ set.seed(1)
 # needs store and price columns. Make independent store-by-SKU sequences so the HMM knows
 # where each sequence starts and can use both covariates.
 n_days <- 500
-transicao_oos <- matrix(c(0.988, 0.012,
-                          0.002, 0.998), nrow = 2, byrow = TRUE)
+transicao_oos <- matrix(c(0.998, 0.002,
+                          0.012, 0.988), nrow = 2, byrow = TRUE)
+transicao_promocao <- matrix(c(0.999, 0.001,
+                               0.010, 0.990), nrow = 2, byrow = TRUE)
 
-simula_oos <- function(n, transition) {
+simula_state <- function(n, transition) {
   state <- integer(n)
   state[1] <- 0L
   for (i in 2:n) {
@@ -30,12 +32,14 @@ dados <- expand_grid(
   arrange(loja, sku, dia) %>%
   group_by(loja, sku) %>%
   mutate(
-    oos = simula_oos(n(), transicao_oos),
+    oos = simula_state(n(), transicao_oos),
     preco = runif(n(), 8, 15) * (1 + 0.08 * sin(2 * pi * dia / 30)),
+    has_promotion = simula_state(n(), transicao_promocao),
     tickets = rpois(
       n(),
       lambda = exp(2.2 + 0.2 * as.integer(sku) -
-                     0.8 * log(preco / mean(preco)) - 3.2 * oos)
+                     0.8 * log(preco / mean(preco)) +
+                     0.7 * has_promotion - 3.2 * oos)
     )
   ) %>%
   ungroup()
@@ -47,7 +51,7 @@ glimpse(dados)
 ntimes <- rep(n_days, nlevels(interaction(dados$loja, dados$sku)))
 
 mod <- depmix(
-  response = tickets ~ sku + log(preco / mean(preco)),
+  response = tickets ~ sku + has_promotion + log(preco / mean(preco)),
   transition = ~ sku + loja,
   data = dados,
   nstates = 2,
